@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Match making</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0d0b17;--panel:#181426;--panel2:#211b35;--line:#34294c;--purple:#9164f6;--pink:#c084fc;--txt:#f7f3ff;--muted:#b7accb;--green:#55d69e;--red:#ff7185}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 15% 0,#24183f 0,transparent 36%),var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+button,input,select,textarea{font:inherit}
+button{border:0;border-radius:12px;padding:11px 15px;background:var(--purple);color:white;font-weight:750;cursor:pointer}
+button.secondary{background:#302543;border:1px solid var(--line)}
+button.danger{background:#8f334b}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{width:100%;background:#100d1c;color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:12px;outline:none}
+input:focus,textarea:focus{border-color:var(--purple)}
+label{display:block;color:var(--muted);font-size:13px;margin:10px 0 6px}
+.hidden{display:none!important}
+.wrap{max-width:1050px;margin:auto;padding:18px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+.brand{font-size:25px;font-weight:950;letter-spacing:-1px}
+.brand span{color:#b99aff}
+.card{background:linear-gradient(145deg,#1c172b,#151120);border:1px solid var(--line);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 30px #0003}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.avatar{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#41305f;border:2px solid #7653b9}
+.avatar.big{width:88px;height:88px}
+.pill{font-size:12px;border:1px solid var(--line);padding:5px 9px;border-radius:99px;color:#d8c9f5}
+.tabs{display:flex;gap:8px;overflow:auto;margin:14px 0}
+.tabs button{white-space:nowrap}
+.tabs button.active{background:#6f49ca}
+.player{display:flex;align-items:center;gap:10px;padding:10px;background:#211a31;border-radius:13px;margin:7px 0}
+.grow{flex:1;min-width:0}
+.notice{padding:11px 13px;background:#2b2140;border:1px solid var(--line);border-radius:12px;margin:10px 0;color:#e4d8ff}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+.score{font-size:25px;font-weight:900}
+.leader{display:grid;grid-template-columns:32px 1fr auto;gap:10px;align-items:center;padding:11px;border-bottom:1px solid var(--line)}
+.leader:last-child{border:0}
+.modal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;padding:15px;z-index:5}
+.modal .card{width:min(650px,100%);max-height:90vh;overflow:auto}
+.gamebox{background:#100d1c;border:1px solid var(--line);padding:15px;border-radius:14px;margin-top:12px}
+.canvas{width:100%;height:230px;background:#fff;border-radius:12px;touch-action:none}
+.footer{color:#867b9c;text-align:center;font-size:12px;padding:22px}
+.status{color:var(--green);font-size:12px}
+a{color:#c6aaff}
+@media(max-width:520px){.wrap{padding:12px}.top{align-items:flex-start}.brand{font-size:22px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+<div class="brand">✦ Match <span>making</span></div>
+<div class="row">
+<span id="connection" class="status">Sin conectar</span>
+<button id="logoutBtn" class="secondary hidden">Salir</button>
+</div>
+</header>
+<section id="setup" class="card">
+<h2>Conecta tu proyecto</h2>
+<p class="muted">Pega los datos públicos de tu proyecto Supabase. No uses nunca la clave service_role.</p>
+<label>Project URL</label>
+<input id="sbUrl" placeholder="https://tu-proyecto.supabase.co">
+<label>Anon / Publishable key</label>
+<input id="sbKey" placeholder="sb_publishable_... o anon key">
+<div class="row" style="margin-top:12px">
+<button id="connectBtn">Conectar</button>
+<button class="secondary" id="sqlBtn">Ver SQL de configuración</button>
+</div>
+<div id="setupMsg" class="notice hidden"></div>
+</section>
+<section id="login" class="card hidden">
+<h2>¡Bienvenido!</h2>
+<p class="muted">Elige tu nombre de jugador para crear tu perfil.</p>
+<label>Nombre de usuario</label>
+<input id="username" maxlength="20" placeholder="Ej. Meow_123">
+<button id="enterBtn" style="width:100%;margin-top:12px">Entrar</button>
+<p class="small muted">Tu sesión se conserva en este navegador. Para proteger la cuenta en otros dispositivos, después puedes añadir inicio de sesión con correo.</p>
+</section>
+<section id="app" class="hidden">
+<div class="card row between">
+<div class="row">
+<img id="myAvatar" class="avatar big" alt="Foto de perfil">
+<div>
+<h2 id="myName" style="margin:0">Jugador</h2>
+<div class="muted small"><span id="myPoints">0</span> puntos · <span id="myHours">0</span> horas</div>
+</div>
+</div>
+<div>
+<label for="avatarFile" style="margin:0 0 6px">Foto de perfil</label>
+<input id="avatarFile" type="file" accept="image/*">
+</div>
+</div>
+<nav class="tabs">
+<button class="active" data-tab="players">Jugadores</button>
+<button data-tab="rooms">Salas</button>
+<button data-tab="games">Minijuegos</button>
+<button data-tab="ranking">Rankings</button>
+</nav>
+<section id="tab-players" class="card">
+<div class="row between"><h2>🎮 Jugadores</h2><span class="pill">Comunidad</span></div>
+<input id="playerSearch" placeholder="Buscar por nombre de usuario">
+<div id="playersList" class="muted">Cargando jugadores...</div>
+</section>
+<section id="tab-rooms" class="card hidden">
+<h2>🏠 Salas</h2>
+<div class="grid">
+<div>
+<label>Capacidad</label>
+<select id="capacity">
+<option value="2">2 jugadores</option>
+<option value="3">3 jugadores</option>
+<option value="4">4 jugadores</option>
+</select>
+<button id="createRoom" style="width:100%;margin-top:10px">＋ Crear sala</button>
+</div>
+<div>
+<label>Código de sala</label>
+<input id="roomCode" placeholder="Ej. A8K2Q">
+<button id="joinRoom" class="secondary" style="width:100%;margin-top:10px">Unirse con código</button>
+</div>
+</div>
+<div id="roomsList"></div>
+</section>
+<section id="tab-games" class="card hidden">
+<h2>🕹️ Minijuegos</h2>
+<p class="muted">Entra en una sala para jugar con tus compañeros.</p>
+<div class="grid">
+<div class="gamebox">📝 <b>Adivina la palabra</b><p class="small muted">Un jugador da pistas; los demás escriben sus respuestas.</p></div>
+<div class="gamebox">🎨 <b>Adivina el dibujo</b><p class="small muted">Dibuja una palabra y deja que tu grupo la adivine.</p></div>
+<div class="gamebox">⚡ <b>Prueba de reflejos</b><p class="small muted">Pulsa cuando la señal cambie.</p></div>
+<div class="gamebox">🎲 <b>Ruleta de retos</b><p class="small muted">Un reto aleatorio para el grupo.</p></div>
+</div>
+</section>
+<section id="tab-ranking" class="card hidden">
+<h2>🏆 Ranking de puntos</h2>
+<div id="pointsRank"></div>
+<h2 style="margin-top:25px">⏰ Ranking de horas jugadas</h2>
+<div id="hoursRank"></div>
+</section>
+</section>
+<div class="footer">Match making · Juega, conecta y diviértete.</div>
+</main>
+<div id="roomModal" class="modal hidden">
+<div class="card">
+<div class="row between"><h2 id="roomTitle">Sala</h2><button id="closeRoom" class="secondary">✕</button></div>
+<div class="notice">Código: <b id="activeRoomCode"></b> · Comparte este código con tus amigos.</div>
+<div id="roomMembers"></div>
+<div class="row" style="margin-top:10px"><input id="inviteName" placeholder="Nombre del jugador"><button id="inviteBtn">Añadir</button></div>
+<div id="roomMsg" class="small muted"></div>
+<label>Minijuego</label>
+<select id="gameChoice">
+<option value="word">📝 Adivina la palabra</option>
+<option value="draw">🎨 Adivina el dibujo</option>
+<option value="reaction">⚡ Prueba de reflejos</option>
+<option value="roulette">🎲 Ruleta de retos</option>
+</select>
+<button id="startGame" style="width:100%;margin-top:12px">▶ Empezar partida</button>
+<div id="gameArea" class="gamebox hidden"></div>
+<button id="leaveRoom" class="danger" style="margin-top:12px">Salir de la sala</button>
+</div>
+</div>
+<div id="sqlModal" class="modal hidden">
+<div class="card">
+<div class="row between"><h2>Configuración de Supabase</h2><button id="closeSql" class="secondary">✕</button></div>
+<p class="muted small">En Supabase abre SQL Editor, pega este SQL y pulsa Run. También crea un bucket público llamado <b>avatars</b> en Storage.</p>
+<textarea id="sqlText" rows="18" readonly></textarea>
+<button id="copySql" style="margin-top:10px">Copiar SQL</button>
+</div>
+  </div>
+  <script>
+const SQL = `create table if not exists public.profiles (id uuid primary key references auth.users(id) on delete cascade, username text unique not null, avatar_url text, points integer not null default 0, play_seconds bigint not null default 0, created_at timestamptz default now());
+create table if not exists public.rooms (id uuid primary key default gen_random_uuid(), code text unique not null, owner_id uuid references public.profiles(id) on delete cascade, capacity int not null check(capacity between 2 and 4), status text not null default 'waiting', game text, created_at timestamptz default now());
+create table if not exists public.room_members (room_id uuid references public.rooms(id) on delete cascade, user_id uuid references public.profiles(id) on delete cascade, joined_at timestamptz default now(), primary key(room_id,user_id));
+alter table public.profiles enable row level security; alter table public.rooms enable row level security; alter table public.room_members enable row level security;
+create policy "profiles readable" on public.profiles for select to authenticated using (true);
+create policy "profile insert own" on public.profiles for insert to authenticated with check (auth.uid()=id);
+create policy "profile update own" on public.profiles for update to authenticated using (auth.uid()=id) with check (auth.uid()=id);
+create policy "rooms readable" on public.rooms for select to authenticated using (true);
+create policy "create own rooms" on public.rooms for insert to authenticated with check (auth.uid()=owner_id);
+create policy "owner updates rooms" on public.rooms for update to authenticated using (auth.uid()=owner_id) with check (auth.uid()=owner_id);
+create policy "owner deletes rooms" on public.rooms for delete to authenticated using (auth.uid()=owner_id);
+create policy "members readable" on public.room_members for select to authenticated using (true);
+create policy "join self or owner invites" on public.room_members for insert to authenticated with check (auth.uid()=user_id or exists(select 1 from public.rooms r where r.id=room_id and r.owner_id=auth.uid()));
+create policy "leave self or owner removes" on public.room_members for delete to authenticated using (auth.uid()=user_id or exists(select 1 from public.rooms r where r.id=room_id and r.owner_id=auth.uid()));
+alter publication supabase_realtime add table public.profiles; alter publication supabase_realtime add table public.rooms; alter publication supabase_realtime add table public.room_members;`;
+
+let sb=null,user=null,myProfile=null,currentRoom=null,roomChannel=null,heartbeat=null,sessionStart=Date.now();
+
+const $=id=>document.getElementById(id);
+const show=(id,on=true)=>$(id).classList.toggle('hidden',!on);
+const msg=(id,t)=>{$(id).textContent=t};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const avatar=(url)=>url||'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="50" fill="#49346e"/><circle cx="50" cy="38" r="19" fill="#d8c5ff"/><path d="M15 95c3-24 17-35 35-35s32 11 35 35" fill="#d8c5ff"/></svg>');
+
+function setConnection(t){msg('connection',t)}
+
+async function connect(){
+ const url=$('sbUrl').value.trim(),key=$('sbKey').value.trim();
+ if(!url||!key){show('setupMsg');msg('setupMsg','Completa la URL y la clave pública de Supabase.');return}
+ try{
+  sb=window.supabase.createClient(url,key);
+  const {data,error}=await sb.auth.getSession();
+  if(error)throw error;
+  localStorage.setItem('mm_url',url);
+  localStorage.setItem('mm_key',key);
+  setConnection('Conectado');
+  show('setup',false);
+  if(data.session){user=data.session.user;await loadProfile()}
+  else show('login');
+ }catch(e){show('setupMsg');msg('setupMsg','No se pudo conectar: '+e.message)}
+}
+
+async function enter(){
+ const username=$('username').value.trim();
+ if(!/^[\p{L}\p{N}_ -]{3,20}$/u.test(username)){
+  alert('Usa entre 3 y 20 letras, números, espacios o _.');return
+ }
+ try{
+  const {data,error}=await sb.auth.signInAnonymously();
+  if(error)throw error;
+  user=data.user;
+  const {error:pe}=await sb.from('profiles').insert({id:user.id,username});
+  if(pe)throw pe;
+  await loadProfile();
+ }catch(e){alert('No se pudo crear el perfil: '+e.message)}
+}
+
+async function loadProfile(){
+ const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
+ if(error)throw error;
+ if(!data){show('login');return}
+ myProfile=data;
+ show('login',false);show('app');show('logoutBtn');
+ renderMe();await refreshAll();subscribe();startPlayTimer()
+}
+
+function renderMe(){
+ $('myName').textContent=myProfile.username;
+ $('myAvatar').src=avatar(myProfile.avatar_url);
+ $('myPoints').textContent=myProfile.points||0;
+ $('myHours').textContent=((myProfile.play_seconds||0)/3600).toFixed(1)
+}
+
+async function refreshAll(){await loadPlayers();await loadRooms();await loadRanks()}
+
+async function loadPlayers(){
+ const q=$('playerSearch').value.trim();
+ let req=sb.from('profiles').select('*').order('points',{ascending:false}).limit(100);
+ if(q)req=req.ilike('username','%'+q+'%');
+ const {data,error}=await req;
+ if(error){$('playersList').textContent=error.message;return}
+ $('playersList').innerHTML=(data||[]).map(p=>`<div class="player"><img class="avatar" src="${avatar(p.avatar_url)}"><div class="grow"><b>${esc(p.username)}</b><div class="small muted">${p.points||0} puntos</div></div><button class="secondary" onclick="quickInvite('${p.id}')">Invitar</button></div>`).join('')||'<p>No hay jugadores.</p>'
+}
+
+window.quickInvite=async id=>{
+ if(!currentRoom){alert('Abre una sala primero.');return}
+ const {count}=await sb.from('room_members').select('*',{count:'exact',head:true}).eq('room_id',currentRoom.id);
+ if(count>=currentRoom.capacity){alert('La sala está llena.');return}
+ const {error}=await sb.from('room_members').insert({room_id:currentRoom.id,user_id:id});
+ if(error)alert(error.message);else await refreshMembers()
+};
+
+async function loadRooms(){
+ const {data,error}=await sb.from('rooms').select('*').eq('status','waiting').order('created_at',{ascending:false});
+ if(error)return;
+ $('roomsList').innerHTML='<h3>Salas disponibles</h3>'+(data||[]).map(r=>`<div class="player"><div class="grow"><b>Sala ${r.code}</b><div class="small muted">${r.capacity} jugadores</div></div><button onclick="joinById('${r.id}')">Entrar</button></div>`).join('')||'<p class="muted">No hay salas disponibles.</p>'
+}
+
+async function loadRanks(){
+ const {data,error}=await sb.from('profiles').select('username,avatar_url,points,play_seconds').order('points',{ascending:false}).limit(100);
+ if(error)return;
+ const format=n=>Number(n).toLocaleString('es-ES');
+ const render=(arr,key,fmt)=>arr.map((p,i)=>`<div class="leader"><b>${['🥇','🥈','🥉'][i]||('#'+(i+1))}</b><div class="row"><img class="avatar" src="${avatar(p.avatar_url)}"><b>${esc(p.username)}</b></div><b>${fmt(p[key]||0)}</b></div>`).join('')||'<p class="muted">Todavía no hay resultados.</p>';
+ $('pointsRank').innerHTML=render(data,'points',v=>v+' pts');
+ $('hoursRank').innerHTML=render([...data].sort((a,b)=>(b.play_seconds||0)-(a.play_seconds||0)),'play_seconds',v=>(v/3600).toFixed(1)+' h')
+}
+async function createRoom(){
+ try{
+  const code=Math.random().toString(36).slice(2,7).toUpperCase();
+  const {data,error}=await sb.from('rooms').insert({code,owner_id:user.id,capacity:+$('capacity').value}).select().single();
+  if(error)throw error;
+  await sb.from('room_members').insert({room_id:data.id,user_id:user.id});
+  await openRoom(data)
+ }catch(e){alert('No se pudo crear la sala: '+e.message)}
+}
+
+async function joinById(id){
+ try{
+  const {data:r,error}=await sb.from('rooms').select('*').eq('id',id).single();
+  if(error)throw error;
+  const {count}=await sb.from('room_members').select('*',{count:'exact',head:true}).eq('room_id',id);
+  if(count>=r.capacity)throw new Error('La sala está llena.');
+  const {error:je}=await sb.from('room_members').insert({room_id:id,user_id:user.id});
+  if(je&&!je.message.includes('duplicate'))throw je;
+  await openRoom(r)
+ }catch(e){alert(e.message)}
+}
+
+async function joinCode(){
+ const code=$('roomCode').value.trim().toUpperCase();
+ const {data,error}=await sb.from('rooms').select('*').eq('code',code).eq('status','waiting').maybeSingle();
+ if(error||!data){alert('No encontramos esa sala.');return}
+ joinById(data.id)
+}
+
+async function openRoom(r){
+ currentRoom=r;show('roomModal');
+ $('roomTitle').textContent='Sala '+r.code;
+ $('activeRoomCode').textContent=r.code;
+ $('gameArea').classList.add('hidden');
+ await refreshMembers();
+ if(roomChannel)sb.removeChannel(roomChannel);
+ roomChannel=sb.channel('room-'+r.id).on('postgres_changes',{event:'*',schema:'public',table:'room_members',filter:'room_id=eq.'+r.id},refreshMembers).subscribe()
+}
+
+async function refreshMembers(){
+ if(!currentRoom)return;
+ const {data,error}=await sb.from('room_members').select('user_id,profiles(id,username,avatar_url,points)').eq('room_id',currentRoom.id);
+ if(error)return;
+ const list=data||[];
+ $('roomMembers').innerHTML='<h3>Jugadores ('+list.length+'/'+currentRoom.capacity+')</h3>'+list.map(m=>`<div class="player"><img class="avatar" src="${avatar(m.profiles?.avatar_url)}"><div class="grow"><b>${esc(m.profiles?.username||'Jugador')}</b></div>${m.user_id===currentRoom.owner_id?'<span class="pill">Anfitrión</span>':''}</div>`).join('');
+ $('startGame').disabled=currentRoom.owner_id!==user.id||list.length<2
+}
+
+async function invite(){
+ const name=$('inviteName').value.trim();
+ const {data:p,error}=await sb.from('profiles').select('id').ilike('username',name).maybeSingle();
+ if(error||!p){msg('roomMsg','No encontramos ese usuario. Debe haber entrado al menos una vez.');return}
+ const {count}=await sb.from('room_members').select('*',{count:'exact',head:true}).eq('room_id',currentRoom.id);
+ if(count>=currentRoom.capacity){msg('roomMsg','La sala está llena.');return}
+ const {error:e}=await sb.from('room_members').insert({room_id:currentRoom.id,user_id:p.id});
+ msg('roomMsg',e?'No se pudo añadir: '+e.message:'Jugador añadido.');
+ $('inviteName').value='';await refreshMembers()
+}
+
+async function startGame(){
+ const game=$('gameChoice').value;
+ const {error}=await sb.from('rooms').update({status:'playing',game}).eq('id',currentRoom.id);
+ if(error){alert(error.message);return}
+ currentRoom.game=game;showGame(game)
+}
+
+function showGame(game){
+ const area=$('gameArea');area.classList.remove('hidden');
+ if(game==='word'){
+  area.innerHTML=`<h3>📝 Adivina la palabra</h3><p class="muted small">El anfitrión escribe una palabra secreta y comparte pistas. Los demás intentan adivinar.</p><label>Palabra secreta (solo anfitrión)</label><input id="secretWord" placeholder="Escribe la palabra"><label>Pista para todos</label><input id="clue" placeholder="Ej. Tiene cuatro patas"><button id="sendClue">Enviar pista</button><label>Tu respuesta</label><input id="guess" placeholder="¿Qué será?"><button id="sendGuess" class="secondary">Adivinar</button><div id="wordFeedback" class="notice"></div>`;
+  $('sendClue').onclick=()=>{
+   const s=$('secretWord').value.trim(),c=$('clue').value.trim();
+   if(currentRoom.owner_id!==user.id){msg('wordFeedback','Solo el anfitrión puede dar pistas.');return}
+   if(!s||!c)return;
+   area.dataset.secret=s.toLowerCase();msg('wordFeedback','Pis
